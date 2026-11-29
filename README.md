@@ -1,130 +1,171 @@
 # AI-Driven GPU Scheduling Simulator
 
-GPU scheduling simulator for multi-tenant ML workloads, with a live dashboard for queue state, GPU packing, and runtime metrics.
+A real-time simulator that compares GPU scheduling policies for shared machine-learning clusters. One stream of jobs is sent to two identical 4-GPU clusters at the same time: one uses a first-in-first-out baseline, the other uses a packing scheduler. A live dashboard shows how each one places jobs, how long jobs wait, and how much GPU capacity goes unused.
 
-## Overview
+![Dashboard comparing FIFO and Optimized scheduling side by side](docs/images/dashboard-light.png)
 
-The system models a shared GPU cluster where jobs have variable GPU demand, memory usage, and duration. It supports multiple schedulers and exposes live state to a web UI.
+## Why it matters
 
-Primary goal: compare baseline scheduling (`fifo`) against an optimized packing strategy (`smart`) and observe utilization and throughput differences in real time.
+GPUs are the most expensive resource in an ML platform, yet many shared clusters give every job a whole GPU. A small inference job that needs 15% of a GPU still blocks all of it, and the queue grows while most of the hardware sits idle. This project makes that waste visible and measures how much a better scheduler recovers.
 
-## Core Capabilities
+## Results
 
-- **Side-by-side comparison**: one job stream is fed to two identical 4-GPU clusters, one scheduled with FIFO and one with the optimized packer, so every difference on screen comes from the policy alone
-- GPU packing view: each GPU shows its running jobs as segments (width = compute share, color = job type), a memory bar, job progress, and idle capacity hatched in red when jobs are waiting
-- Waiting-queue view with wait age per job; jobs waiting longer than 30s are flagged
-- Hover any job to see where it is in **both** clusters (running, waiting, or finished)
-- Headline comparison: average utilization, average wait (including jobs still queued), throughput, and backlog, with deltas
-- Trend charts: jobs completed, jobs waiting, and utilization over the last 3 minutes
-- Playback controls: pause, single-step, speed (0.5×–8×), arrival load (light / normal / heavy), reset
-- Reproducible runs: every run has a seed; set `SIM_SEED` or `POST /reset {"seed": 42}`
+Averages over 10 random seeds, 30 simulated minutes each, 4 GPUs per cluster:
 
-## Technology
+| Arrival load | Policy | Avg GPU utilization | Avg wait | Throughput | Jobs waiting at end |
+|---|---|---:|---:|---:|---:|
+| Light | FIFO | 34% | 12 s | 5.8 jobs/min | 1 |
+| | Optimized | 35% | 0.5 s | 5.8 jobs/min | 0 |
+| Normal | FIFO | 44% | 4 min 29 s | 7.1 jobs/min | 88 |
+| | Optimized | **60%** | **7 s** | **10.0 jobs/min** | **2** |
+| Heavy | FIFO | 44% | 7 min 16 s | 7.2 jobs/min | 211 |
+| | Optimized | **79%** | **55 s** | **13.4 jobs/min** | **21** |
 
-- Frontend: Next.js, TypeScript
-- Backend: FastAPI
-- Simulation engine: Python
+Under light load both policies keep up. As demand rises, FIFO's throughput stays flat around 7 jobs/min while its queue grows without limit. The packing scheduler nearly doubles throughput and keeps waits short on the same hardware.
 
-## Repository Layout
+## Features
 
-```text
-gpu-scheduler-sim/
-├── backend/
-│   ├── app/
-│   │   ├── main.py
-│   │   ├── scheduler/
-│   │   ├── simulation/
-│   │   ├── metrics/
-│   │   └── utils/
-│   └── requirements.txt
-├── frontend/
-│   ├── app/
-│   ├── components/
-│   ├── lib/
-│   └── styles/
-└── docs/
-```
+- **Fair, side-by-side comparison.** Both clusters receive the identical job stream (same IDs, sizes and arrival times), so every difference comes from the scheduling policy.
+- **Live GPU view.** Each GPU shows its running jobs as blocks sized by compute share, plus memory use and job progress. Capacity left idle while jobs are waiting is highlighted.
+- **Waiting queue.** Shows every queued job and how long it has waited.
+- **Cross-cluster tracking.** Hover any job to see where it is in both clusters: running, waiting, or finished.
+- **Headline metrics and trends.** Utilization, wait time, throughput and backlog, with deltas and 3-minute trend charts.
+- **Playback controls.** Pause, step one second at a time, change speed (0.5× to 8×) and arrival load (light, normal, heavy), or reset.
+- **Reproducible runs.** Every run has a seed, so a demo can be replayed exactly.
+- **Light and dark themes.** Follows the operating-system setting.
 
-## Execution Model
+## Scheduling policies
 
-1. Time advances in ticks (1 tick = 1 simulated second); playback speed only changes how fast ticks happen, never the results.
-2. Each tick, running jobs advance and finished jobs free their GPU share.
-3. New jobs arrive (Poisson process). There are three workload types: small inference, medium training, and large fine-tune jobs.
-4. Every new job is cloned into both clusters.
-5. Each cluster's scheduler places waiting jobs onto GPUs.
-6. Metrics and a 3-minute history are recorded per cluster.
-7. The frontend polls `/state` every 500 ms and renders both clusters.
+### FIFO (baseline)
 
-## Getting Started
+Each job gets a whole GPU, and jobs start strictly in arrival order. This is simple and predictable, but small jobs waste most of their GPU, and one large job at the head of the queue blocks everything behind it.
 
-### Backend
+### Optimized
 
-Run from `backend/`:
+Jobs share GPUs whenever both compute and memory fit:
+
+1. **Best fit.** Each job is placed on the GPU it fills most tightly, which keeps large gaps open for large jobs.
+2. **Largest first.** Larger jobs are placed before smaller ones so they are not crowded out.
+3. **Aging with backfill.** A job that has waited 30 seconds or more moves to the front. If it still cannot fit, the GPU that will free up soonest is reserved for it, and only jobs that finish before then may use that GPU. This prevents large jobs from being starved.
+
+## How the simulation works
+
+- Time advances in ticks; one tick is one simulated second. Playback speed changes how fast ticks happen, not the results.
+- Jobs arrive randomly (a Poisson process) in three types: small inference, medium training and large fine-tuning jobs, each with its own range of GPU share, memory and duration.
+- Each tick, running jobs progress and finished jobs release their GPU share; new arrivals are copied to both clusters, and each scheduler places waiting jobs.
+- Wait time counts jobs still in the queue, so a growing backlog is never hidden from the average.
+
+## Tech stack
+
+| Layer | Technology |
+|---|---|
+| Simulation and API | Python 3.10+, FastAPI, Pydantic |
+| Dashboard | Next.js 15, React 19, TypeScript |
+| Tests | pytest |
+
+## Getting started
+
+### Prerequisites
+
+- Python 3.10 or newer
+- Node.js 20 or newer
+
+### 1. Start the backend
 
 ```bash
+cd backend
 python -m venv .venv
-.venv\Scripts\activate        # Windows  (macOS/Linux: source .venv/bin/activate)
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 uvicorn app.main:app --reload
 ```
 
-Backend URL: `http://127.0.0.1:8000`
+The API runs at `http://127.0.0.1:8000`.
 
-### Frontend
-
-Run from `frontend/`:
+### 2. Start the dashboard
 
 ```bash
+cd frontend
 npm install
 npm run dev
 ```
 
-Frontend URL: `http://localhost:3000`
+Open `http://localhost:3000`.
 
-Optional frontend environment override (`frontend/.env.local`):
+### Configuration
+
+| Variable | Where | Purpose | Default |
+|---|---|---|---|
+| `SIM_SEED` | backend | Fixed seed for a reproducible run | random |
+| `CORS_ORIGINS` | backend | Comma-separated allowed origins | `*` |
+| `NEXT_PUBLIC_API_BASE_URL` | frontend (`.env.local`) | Backend URL | `http://127.0.0.1:8000` |
+
+### Running a demo
+
+1. Start the backend with a fixed seed, for example `SIM_SEED=42 uvicorn app.main:app`.
+2. In the dashboard, set **Arrival load** to **Heavy** and **Speed** to **8×**.
+3. After about a minute, FIFO's queue is growing and its GPUs show large idle areas, while Optimized runs several jobs per GPU with a short queue. Hover a job to compare its status in both clusters.
+
+## API
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/state` | Current tick, seed and playback settings, plus each cluster's GPUs, queue, metrics and history |
+| `POST` | `/control` | Update playback: `{"paused": bool, "speed": 0.5 \| 1 \| 2 \| 4 \| 8, "load": "light" \| "normal" \| "heavy"}` (all fields optional) |
+| `POST` | `/step` | Advance one tick, useful while paused |
+| `POST` | `/reset` | Restart both clusters: `{"seed": int}` (optional) |
+| `GET` | `/health` | Health check |
+
+## Metrics
+
+| Metric | Definition |
+|---|---|
+| Avg GPU utilization | Share of total GPU compute allocated to jobs, averaged over the run |
+| Avg wait time | Time from submission to start, including jobs still waiting |
+| Throughput | Completed jobs per simulated minute |
+| Idle while jobs wait | GPU compute left unused while the queue is not empty |
+
+## Testing
 
 ```bash
-NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:8000
-```
-
-## Tests
-
-Run from `backend/`:
-
-```bash
+cd backend
 pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-## API
+The tests cover both schedulers, capacity limits, starvation prevention, metric definitions, reproducibility and the API.
 
-- `GET /state`: returns the tick, seed, playback settings, and for each cluster (`fifo`, `smart`) its GPUs, queue, metrics and history
-- `POST /control`: body `{"paused"?: bool, "speed"?: 0.5|1|2|4|8, "load"?: "light"|"normal"|"heavy"}`
-- `POST /step`: advances one tick (handy while paused)
-- `POST /reset`: body `{"seed"?: int}`, restarts both clusters with a fresh (or given) seed
-- `GET /health`: liveness check
+## Project structure
 
-## Schedulers
+```text
+.
+├── backend/
+│   ├── app/
+│   │   ├── main.py            # FastAPI app and simulation lifecycle
+│   │   ├── routes/            # HTTP endpoints
+│   │   ├── scheduler/         # FIFO and Optimized policies
+│   │   ├── simulation/        # Engine, clusters, GPUs and jobs
+│   │   └── metrics/           # Metric calculations
+│   └── tests/
+├── frontend/
+│   ├── app/                   # Dashboard page and layout
+│   ├── components/            # UI components and charts
+│   ├── lib/                   # API client, types and formatting
+│   └── styles/
+└── docs/                      # Architecture notes and screenshots
+```
 
-- **FIFO (baseline)**: one job per GPU, strict arrival order. Small jobs still occupy a whole GPU, and nothing can overtake the head of the queue.
-- **Optimized**: jobs share GPUs whenever compute and memory fit.
-  - **Best fit**: each job goes to the GPU it fills most tightly.
-  - **Largest first**: large jobs are placed before small ones.
-  - **Aging and backfill**: a job that has waited 30s or more gets priority. If it still can't fit, the GPU that frees up soonest is reserved for it and only backfilled with jobs that finish before then, so large jobs can't be starved.
+## Dark theme
 
-## Metrics
-
-- **Avg GPU utilization**: allocated compute across all GPUs, averaged over the run
-- **Avg wait time**: submission to start, *including jobs still waiting*, so a growing backlog is not hidden
-- **Throughput**: completed jobs per simulated minute
-- **Idle while jobs wait**: compute left unused while the queue is non-empty
+![Dashboard in dark theme](docs/images/dashboard-dark.png)
 
 ## Roadmap
 
-- AI-assisted scheduling policies
-- Fairness and tenant-level policy controls
-- Kubernetes-oriented deployment support
+- Learned (AI-driven) scheduling policies trained on simulated workloads
+- Per-tenant fairness and quota controls
+- Job preemption and priority classes
+- Kubernetes-oriented deployment
 
 ## License
 
-Currently unlicensed. All rights reserved.
+All rights reserved. No license has been granted for reuse or distribution.
