@@ -83,7 +83,7 @@ function QueueChip({ job, position }: { job: Job; position: number }) {
         <span style={{ width: `${job.gpu * 100}%` }} />
       </span>
       <span className="chip-wait">
-        {aged ? <span aria-hidden>⏱ </span> : null}
+        
         {formatDuration(job.wait)}
       </span>
     </li>
@@ -132,7 +132,7 @@ export default function PolicyPanel({ cluster }: { cluster: Cluster }) {
             {m.stranded > 0 ? (
               <span className="stranded-flag">
                 {" "}
-                · <span aria-hidden>⚠</span> {m.stranded.toFixed(0)}% idle while jobs wait
+                · {m.stranded.toFixed(0)}% idle while jobs wait
               </span>
             ) : null}
           </span>
