@@ -10,16 +10,14 @@ Primary goal: compare baseline scheduling (`fifo`) against an optimized packing 
 
 ## Core Capabilities
 
-- Real-time job generation and queue simulation
-- Scheduler mode switching (`fifo` / `smart`)
-- GPU allocation visualization with packed job segments
-- Live metrics:
-  - GPU utilization
-  - average wait time
-  - throughput
-  - completed jobs
-  - total generated jobs
-- Simulation reset from the dashboard
+- **Side-by-side comparison**: one job stream is fed to two identical 4-GPU clusters, one scheduled with FIFO and one with the optimized packer, so every difference on screen comes from the policy alone
+- GPU packing view: each GPU shows its running jobs as segments (width = compute share, color = job type), a memory bar, job progress, and idle capacity hatched in red when jobs are waiting
+- Waiting-queue view with wait age per job; jobs waiting longer than 30s are flagged
+- Hover any job to see where it is in **both** clusters (running, waiting, or finished)
+- Headline comparison: average utilization, average wait (including jobs still queued), throughput, and backlog, with deltas
+- Trend charts: jobs completed, jobs waiting, and utilization over the last 3 minutes
+- Playback controls: pause, single-step, speed (0.5×–8×), arrival load (light / normal / heavy), reset
+- Reproducible runs: every run has a seed; set `SIM_SEED` or `POST /reset {"seed": 42}`
 
 ## Technology
 
@@ -49,12 +47,13 @@ gpu-scheduler-sim/
 
 ## Execution Model
 
-1. Jobs are generated with randomized resource requirements.
-2. Jobs are queued until schedulable on available GPUs.
-3. The selected scheduler assigns jobs to GPUs.
-4. The simulation advances in 1-second ticks.
-5. Metrics are recalculated from current state.
-6. Frontend polls backend and renders updates continuously.
+1. Time advances in ticks (1 tick = 1 simulated second); playback speed only changes how fast ticks happen, never the results.
+2. Each tick, running jobs advance and finished jobs free their GPU share.
+3. New jobs arrive (Poisson process). There are three workload types: small inference, medium training, and large fine-tune jobs.
+4. Every new job is cloned into both clusters.
+5. Each cluster's scheduler places waiting jobs onto GPUs.
+6. Metrics and a 3-minute history are recorded per cluster.
+7. The frontend polls `/state` every 500 ms and renders both clusters.
 
 ## Getting Started
 
@@ -64,7 +63,7 @@ Run from `backend/`:
 
 ```bash
 python -m venv .venv
-.venv\Scripts\activate
+.venv\Scripts\activate        # Windows  (macOS/Linux: source .venv/bin/activate)
 pip install -r requirements.txt
 uvicorn app.main:app --reload
 ```
@@ -88,20 +87,40 @@ Optional frontend environment override (`frontend/.env.local`):
 NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:8000
 ```
 
+## Tests
+
+Run from `backend/`:
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest
+```
+
 ## API
 
-- `GET /state` — returns queue, GPU state, metrics, and current mode
-- `POST /mode/{mode}` — sets scheduler mode (`fifo` or `smart`)
-- `POST /reset` — resets and restarts simulation state
+- `GET /state`: returns the tick, seed, playback settings, and for each cluster (`fifo`, `smart`) its GPUs, queue, metrics and history
+- `POST /control`: body `{"paused"?: bool, "speed"?: 0.5|1|2|4|8, "load"?: "light"|"normal"|"heavy"}`
+- `POST /step`: advances one tick (handy while paused)
+- `POST /reset`: body `{"seed"?: int}`, restarts both clusters with a fresh (or given) seed
+- `GET /health`: liveness check
 
-## Scheduler Modes
+## Schedulers
 
-- `fifo`: assigns at most one queued job to each empty GPU
-- `smart`: greedily packs all jobs that fit into each GPU
+- **FIFO (baseline)**: one job per GPU, strict arrival order. Small jobs still occupy a whole GPU, and nothing can overtake the head of the queue.
+- **Optimized**: jobs share GPUs whenever compute and memory fit.
+  - **Best fit**: each job goes to the GPU it fills most tightly.
+  - **Largest first**: large jobs are placed before small ones.
+  - **Aging and backfill**: a job that has waited 30s or more gets priority. If it still can't fit, the GPU that frees up soonest is reserved for it and only backfilled with jobs that finish before then, so large jobs can't be starved.
+
+## Metrics
+
+- **Avg GPU utilization**: allocated compute across all GPUs, averaged over the run
+- **Avg wait time**: submission to start, *including jobs still waiting*, so a growing backlog is not hidden
+- **Throughput**: completed jobs per simulated minute
+- **Idle while jobs wait**: compute left unused while the queue is non-empty
 
 ## Roadmap
 
-- Side-by-side parallel mode comparison
 - AI-assisted scheduling policies
 - Fairness and tenant-level policy controls
 - Kubernetes-oriented deployment support

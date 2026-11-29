@@ -1,27 +1,29 @@
-const BASE_URL =
+import type { Load, SimState } from "./types";
+
+export const BASE_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8000";
 
-async function request(path: string, init?: RequestInit) {
+async function request(path: string, init?: RequestInit): Promise<SimState> {
   const res = await fetch(`${BASE_URL}${path}`, {
     cache: "no-store",
+    headers: init?.body ? { "Content-Type": "application/json" } : undefined,
     ...init,
   });
-
   if (!res.ok) {
     throw new Error(`Request failed: ${res.status}`);
   }
-
   return res.json();
 }
 
-export async function fetchState() {
-  return request("/state", { method: "GET" });
-}
+export const fetchState = () => request("/state");
 
-export async function setMode(mode: "fifo" | "smart") {
-  return request(`/mode/${mode}`, { method: "POST" });
-}
+export const control = (body: { paused?: boolean; speed?: number; load?: Load }) =>
+  request("/control", { method: "POST", body: JSON.stringify(body) });
 
-export async function resetSimulation() {
-  return request("/reset", { method: "POST" });
-}
+export const stepOnce = () => request("/step", { method: "POST" });
+
+export const resetSimulation = (seed?: number) =>
+  request("/reset", {
+    method: "POST",
+    body: JSON.stringify(seed === undefined ? {} : { seed }),
+  });
