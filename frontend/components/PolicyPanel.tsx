@@ -103,7 +103,7 @@ export default function PolicyPanel({ cluster }: { cluster: Cluster }) {
           <h2>
             <span className={`policy-key policy-${cluster.policy}`} aria-hidden />
             {cluster.label}
-            <span className="policy-tag">{cluster.policy === "fifo" ? "Baseline" : "Packing"}</span>
+            <span className="policy-tag">{cluster.policy === "fifo" ? "Baseline" : "Recommended"}</span>
           </h2>
           <p>{cluster.summary}</p>
         </div>

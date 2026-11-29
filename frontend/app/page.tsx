@@ -5,6 +5,7 @@ import ControlBar from "../components/ControlBar";
 import { HoverContext, type HoverTarget } from "../components/HoverContext";
 import JobTooltip from "../components/JobTooltip";
 import Legend from "../components/Legend";
+import SectionTitle from "../components/SectionTitle";
 import PolicyPanel from "../components/PolicyPanel";
 import SummaryTiles from "../components/SummaryTiles";
 import TrendChart from "../components/TrendChart";
@@ -146,15 +147,26 @@ export default function Home() {
           </div>
         ) : (
           <>
-            <SummaryTiles fifo={clusters.fifo} smart={clusters.smart} warmingUp={warmingUp} />
+            <div className="section">
+              <SectionTitle title="Head to head" detail="Same jobs, same GPUs. Only the scheduler differs." />
+              <SummaryTiles fifo={clusters.fifo} smart={clusters.smart} warmingUp={warmingUp} />
+            </div>
 
-            <Legend />
-
-            <div className="compare">
+            <div className="section">
+              <SectionTitle
+                title="Live clusters"
+                detail="How each scheduler packs jobs onto its 4 GPUs right now."
+                aside={<Legend />}
+              />
+              <div className="compare">
               <PolicyPanel cluster={clusters.fifo} />
               <PolicyPanel cluster={clusters.smart} />
             </div>
 
+            </div>
+
+            <div className="section">
+              <SectionTitle title="Over time" detail="The last 3 minutes of the run." />
             <section className="trends" aria-label="Trends over time">
               <TrendChart
                 title="Jobs completed"
@@ -179,6 +191,7 @@ export default function Home() {
                 fixedMax={100}
               />
             </section>
+            </div>
 
             <details className="explainer">
               <summary>How the two schedulers and the metrics work</summary>

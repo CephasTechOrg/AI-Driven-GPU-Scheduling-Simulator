@@ -119,8 +119,11 @@ export default function TrendChart({ title, subtitle, series, value, format, fix
             if (s.points.length < 2) return null;
             const d = s.points.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(value(p)).toFixed(1)}`).join("");
             const end = s.points[s.points.length - 1];
+            const baseY = (PAD.top + innerH).toFixed(1);
+            const area = `${d}L${x(s.points.length - 1).toFixed(1)},${baseY}L${x(0).toFixed(1)},${baseY}Z`;
             return (
               <g key={s.policy} className={`series policy-${s.policy}`}>
+                {s.policy === "smart" ? <path className="series-area" d={area} /> : null}
                 <path className="series-line" d={d} />
                 <circle className="series-dot" cx={x(s.points.length - 1)} cy={y(value(end))} r={4} />
               </g>
